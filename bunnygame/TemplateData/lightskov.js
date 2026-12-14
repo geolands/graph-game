@@ -1,0 +1,110 @@
+/*
+ * Lightskov WebGL shell (shared by Lightskov games; no game-specific code in here).
+ * index.html calls Lightskov.boot({ loaderUrl, unity: <createUnityInstance config> }).
+ *
+ * - Full-window canvas; no Unity footer, logo or fullscreen button.
+ * - Loading screen with a progress bar fed by createUnityInstance's progress callback.
+ * - Friendly error panel for "no WebGL 2" and load failures (technical detail shown underneath).
+ * - No page scroll, no browser context menu over the game, keyboard focus kept on the canvas.
+ * - Never touches location / history: the game reads the URL query string (?server=&join=) itself.
+ */
+(function () {
+  "use strict";
+
+  var el = function (id) { return document.getElementById(id); };
+  var booted = false;
+  var started = false; // createUnityInstance resolved
+
+  function setProgress(p) {
+    p = Math.max(0, Math.min(1, p || 0));
+    el("ls-bar-fill").style.width = (100 * p).toFixed(1) + "%";
+    // Unity reports ~0.9 once the downloads are done; the rest is wasm compile + engine start.
+    el("ls-status").textContent = p < 0.9 ? "Loading… " + Math.floor(p * 100 / 0.9) + "%" : "Starting…";
+  }
+
+  function showError(title, text, detail) {
+    el("ls-loader").hidden = true;
+    el("ls-error-title").textContent = title;
+    el("ls-error-text").textContent = text;
+    var pre = el("ls-error-detail");
+    if (detail) { pre.textContent = String(detail); pre.hidden = false; }
+    el("ls-error").hidden = false;
+  }
+
+  function toast(msg, type) {
+    var box = el("ls-toasts");
+    var div = document.createElement("div");
+    div.className = "ls-toast" + (type ? " ls-" + type : "");
+    div.textContent = msg; // Unity's messages are plain text; never inject them as HTML
+    box.appendChild(div);
+    setTimeout(function () { if (div.parentNode) box.removeChild(div); }, 6000);
+  }
+
+  // Unity calls this for warnings and errors. During boot an error means the game can't start: show the panel.
+  // After start-up errors are often non-fatal (a stray JS / jslib exception), so never cover a running match: toast.
+  function unityBanner(msg, type) {
+    if (type === "error" && !started) showError("Couldn't start the game", "The game failed to start. Reloading usually fixes it.", msg);
+    else toast(msg, type);
+  }
+
+  function hasWebGL2() {
+    try { return !!document.createElement("canvas").getContext("webgl2"); } catch (e) { return false; }
+  }
+
+  function keepFocus(canvas) {
+    var focus = function () { if (document.activeElement !== canvas) canvas.focus({ preventScroll: true }); };
+    canvas.addEventListener("pointerdown", focus);
+    window.addEventListener("focus", focus);
+    // Space / arrow keys can't scroll the page (body is overflow:hidden), and Unity's WebGLInput.captureAllKeyboardInput
+    // already swallows game keys, so no keydown filtering here (it would also break typing into in-game text fields).
+    focus();
+  }
+
+  function boot(opts) {
+    if (booted) return;
+    booted = true;
+    var canvas = el("ls-canvas");
+    var config = opts.unity || {};
+    config.showBanner = unityBanner;
+
+    el("ls-error-reload").addEventListener("click", function () { location.reload(); });
+    // Right-click is a game input; the browser menu must never open over the game (also during loading).
+    // (The error panel keeps it, so its technical detail can be copied.)
+    el("ls-root").addEventListener("contextmenu", function (e) {
+      if (!(e.target.closest && e.target.closest("#ls-error"))) e.preventDefault();
+    });
+    // Pinch-zoom / two-finger scroll over the game would move the page, not play it.
+    document.addEventListener("wheel", function (e) { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+    document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
+
+    if (!hasWebGL2()) {
+      showError("WebGL 2 isn't available",
+        "This game needs WebGL 2. Try an up-to-date Chrome, Firefox, Edge or Safari, " +
+        "and check that hardware acceleration is turned on in the browser settings.");
+      return;
+    }
+
+    setProgress(0);
+    var script = document.createElement("script");
+    script.src = opts.loaderUrl;
+    script.onerror = function () {
+      showError("Couldn't load the game", "The game files didn't download. Check your connection and reload.",
+        "Failed to load " + opts.loaderUrl);
+    };
+    script.onload = function () {
+      createUnityInstance(canvas, config, setProgress).then(function (instance) {
+        started = true;
+        window.unityInstance = instance; // handy from the devtools console
+        var loader = el("ls-loader");
+        loader.classList.add("ls-done");
+        setTimeout(function () { loader.hidden = true; }, 400);
+        keepFocus(canvas);
+      }).catch(function (message) {
+        showError("Couldn't start the game", "The game failed to start. Reloading usually fixes it.", message);
+      });
+    };
+    document.body.appendChild(script);
+  }
+
+  window.Lightskov = { boot: boot, showError: showError, toast: toast };
+})();

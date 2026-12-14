@@ -1,0 +1,99 @@
+/* Lightskov WebGL shell. Per-game look: change the custom properties below (and the icons). */
+:root {
+  --ls-bg: #14121c;        /* page + canvas background (dark, matches the game's night sky) */
+  --ls-panel: #1f1b2b;     /* card behind loader / error text */
+  --ls-edge: #3a3350;      /* pixel borders */
+  --ls-text: #ece6ff;
+  --ls-dim: #8f86ab;
+  --ls-accent: #ffcc4d;    /* progress fill, studio name */
+  --ls-error: #ff6b6b;
+  /* No web fonts are downloaded (no CDNs): a pixel font is used only if the player has one installed. */
+  --ls-font: "Press Start 2P", "Pixelify Sans", "Silkscreen", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  overflow: hidden; overscroll-behavior: none;
+  background: var(--ls-bg); color: var(--ls-text);
+  font-family: var(--ls-font);
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#ls-root { position: fixed; inset: 0; }
+
+#ls-canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  display: block; background: var(--ls-bg);
+  outline: none; touch-action: none;
+}
+
+/* Loader + error overlays: centred card, crisp pixel borders (box-shadow steps instead of rounded corners). */
+#ls-loader, #ls-error {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: var(--ls-bg);
+  transition: opacity 0.35s ease-out;
+}
+#ls-loader[hidden], #ls-error[hidden] { display: none; }
+#ls-loader.ls-done { opacity: 0; pointer-events: none; }
+
+.ls-card {
+  box-sizing: border-box; width: min(420px, 88vw); padding: 28px 24px 24px;
+  text-align: center; background: var(--ls-panel);
+  box-shadow: 0 -4px 0 var(--ls-edge), 0 4px 0 var(--ls-edge), -4px 0 0 var(--ls-edge), 4px 0 0 var(--ls-edge);
+}
+
+.ls-icon { width: 64px; height: 64px; image-rendering: pixelated; image-rendering: crisp-edges; }
+
+.ls-title {
+  margin: 14px 0 22px; font-size: 22px; line-height: 1.3; letter-spacing: 1px;
+  text-shadow: 3px 3px 0 #000;
+}
+
+.ls-bar {
+  height: 16px; padding: 3px; background: var(--ls-bg);
+  box-shadow: 0 -3px 0 var(--ls-edge), 0 3px 0 var(--ls-edge), -3px 0 0 var(--ls-edge), 3px 0 0 var(--ls-edge);
+}
+#ls-bar-fill {
+  width: 0; height: 100%; background: var(--ls-accent);
+  /* stepped "pixel" shading on the fill */
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.25);
+  transition: width 0.15s linear;
+}
+#ls-status { margin-top: 14px; font-size: 12px; color: var(--ls-dim); min-height: 1em; }
+
+.ls-studio {
+  position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); left: 0; right: 0;
+  text-align: center; font-size: 11px; color: var(--ls-dim); letter-spacing: 1px;
+}
+.ls-studio span { color: var(--ls-accent); }
+
+/* Error panel */
+#ls-error h2 { margin: 0 0 12px; font-size: 15px; color: var(--ls-error); }
+#ls-error p { margin: 0 0 16px; font-size: 12px; line-height: 1.6; color: var(--ls-text); }
+#ls-error-detail {
+  max-height: 30vh; overflow: auto; margin: 0 0 18px; padding: 10px;
+  text-align: left; white-space: pre-wrap; word-break: break-word;
+  font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--ls-dim);
+  background: var(--ls-bg); -webkit-user-select: text; user-select: text;
+}
+#ls-error-reload {
+  font: inherit; font-size: 13px; padding: 10px 22px; cursor: pointer;
+  color: var(--ls-bg); background: var(--ls-accent); border: 0;
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.25);
+}
+#ls-error-reload:hover { filter: brightness(1.1); }
+#ls-error-reload:active { box-shadow: inset 0 4px 0 rgba(0, 0, 0, 0.25); }
+
+/* Non-fatal Unity warnings */
+#ls-toasts {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; gap: 8px; pointer-events: none; z-index: 10;
+}
+.ls-toast {
+  max-width: 80vw; padding: 8px 12px; font-size: 11px;
+  background: var(--ls-panel); color: var(--ls-text); border-left: 4px solid var(--ls-dim);
+}
+.ls-toast.ls-warning { border-left-color: var(--ls-accent); }
+.ls-toast.ls-error { border-left-color: var(--ls-error); }
