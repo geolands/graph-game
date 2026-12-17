@@ -7,6 +7,8 @@
  * - Friendly error panel for "no WebGL 2" and load failures (technical detail shown underneath).
  * - No page scroll, no browser context menu over the game, keyboard focus kept on the canvas.
  * - Never touches location / history: the game reads the URL query string (?server=&join=) itself.
+ * - Render resolution cap (2026-12-17): the backbuffer is at most MAX_PIXELS (CSS size x devicePixelRatio, lowered to fit);
+ *   a 5K Retina window otherwise renders ~13 MP every frame. Knob: ?maxpx=<pixels> (0 = native, no cap).
  */
 (function () {
   "use strict";
@@ -14,6 +16,45 @@
   var el = function (id) { return document.getElementById(id); };
   var booted = false;
   var started = false; // createUnityInstance resolved
+
+  // ---- render resolution cap ----
+  var MAX_PIXELS = 2560 * 1440; // default backbuffer budget (~3.7 MP)
+  var MIN_DPR = 0.5;            // never below half a CSS pixel per pixel
+  var unityModule = null;       // the instance's Module once started (Unity reads Module.devicePixelRatio every frame)
+
+  function maxPixels() {
+    var m = /[?&]maxpx=(\d+)/.exec(location.search);
+    return m ? parseInt(m[1], 10) : MAX_PIXELS;
+  }
+
+  /** devicePixelRatio to render at: the screen's, lowered so css width x height x dpr^2 stays within the budget. */
+  function cappedDpr(canvas) {
+    var native = window.devicePixelRatio || 1, budget = maxPixels();
+    if (!(budget > 0)) return native;
+    var r = canvas.getBoundingClientRect();
+    var css = Math.max(1, (r.width || window.innerWidth) * (r.height || window.innerHeight));
+    return Math.max(MIN_DPR, Math.min(native, Math.sqrt(budget / css)));
+  }
+
+  function watchResolution(canvas, config) {
+    var apply = function () {
+      var dpr = cappedDpr(canvas);
+      config.devicePixelRatio = dpr;
+      if (unityModule) unityModule.devicePixelRatio = dpr;
+    };
+    apply();
+    window.addEventListener("resize", apply);
+    document.addEventListener("fullscreenchange", apply);
+    // a window dragged to another display changes devicePixelRatio without a resize
+    var watchDpr = function () {
+      if (!window.matchMedia) return;
+      var mq = window.matchMedia("(resolution: " + (window.devicePixelRatio || 1) + "dppx)");
+      var once = function () { apply(); watchDpr(); };
+      if (mq.addEventListener) mq.addEventListener("change", once, { once: true });
+    };
+    watchDpr();
+    window.Lightskov.renderScale = function () { return { dpr: cappedDpr(canvas), native: window.devicePixelRatio || 1, w: canvas.width, h: canvas.height }; };
+  }
 
   function setProgress(p) {
     p = Math.max(0, Math.min(1, p || 0));
@@ -66,6 +107,7 @@
     var canvas = el("ls-canvas");
     var config = opts.unity || {};
     config.showBanner = unityBanner;
+    watchResolution(canvas, config);
 
     el("ls-error-reload").addEventListener("click", function () { location.reload(); });
     // Right-click is a game input; the browser menu must never open over the game (also during loading).
@@ -94,6 +136,8 @@
     script.onload = function () {
       createUnityInstance(canvas, config, setProgress).then(function (instance) {
         started = true;
+        unityModule = instance.Module || null;
+        if (unityModule) unityModule.devicePixelRatio = config.devicePixelRatio;
         window.unityInstance = instance; // handy from the devtools console
         var loader = el("ls-loader");
         loader.classList.add("ls-done");
