@@ -9,6 +9,9 @@
  * - Never touches location / history: the game reads the URL query string (?server=&join=) itself.
  * - Render resolution cap (2026-12-17): the backbuffer is at most MAX_PIXELS (CSS size x devicePixelRatio, lowered to fit);
  *   a 5K Retina window otherwise renders ~13 MP every frame. Knob: ?maxpx=<pixels> (0 = native, no cap).
+ * - Touch screens (2026-12-18): a lower pixel budget (phones' GPUs), no page scroll / pinch / double-tap zoom, the audio context
+ *   resumed on the first touch, and fullscreen on the first tap where the browser allows it (Android; not iPhone Safari). ?fs=0: no
+ *   fullscreen.
  */
 (function () {
   "use strict";
@@ -19,12 +22,14 @@
 
   // ---- render resolution cap ----
   var MAX_PIXELS = 2560 * 1440; // default backbuffer budget (~3.7 MP)
+  var TOUCH_MAX_PIXELS = 1600 * 900; // phones / tablets (coarse pointer): ~1.4 MP; a pixel-art game loses nothing visible
+  var coarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches) || ("ontouchstart" in window && navigator.maxTouchPoints > 0 && !(window.matchMedia && window.matchMedia("(pointer: fine)").matches));
   var MIN_DPR = 0.5;            // never below half a CSS pixel per pixel
   var unityModule = null;       // the instance's Module once started (Unity reads Module.devicePixelRatio every frame)
 
   function maxPixels() {
     var m = /[?&]maxpx=(\d+)/.exec(location.search);
-    return m ? parseInt(m[1], 10) : MAX_PIXELS;
+    return m ? parseInt(m[1], 10) : coarse ? TOUCH_MAX_PIXELS : MAX_PIXELS;
   }
 
   /** devicePixelRatio to render at: the screen's, lowered so css width x height x dpr^2 stays within the budget. */
@@ -112,6 +117,30 @@
     focus();
   }
 
+  // Touch screens: the page never scrolls, pinches or double-tap zooms (the canvas has touch-action: none; this covers the rest of
+  // the page and iOS Safari), the first touch resumes Unity's audio context, and the first tap goes fullscreen where allowed.
+  function touchSetup(canvas) {
+    document.addEventListener("touchmove", function (e) {
+      if (!(e.target.closest && e.target.closest("#ls-error"))) e.preventDefault();
+    }, { passive: false });
+    document.addEventListener("dblclick", function (e) { e.preventDefault(); }, { passive: false });
+    var wantFs = !/[?&]fs=0/.test(location.search), triedFs = false;
+    var onTouchEnd = function () {
+      try {
+        var M = unityModule, ctx = M && M.WEBAudio && M.WEBAudio.audioContext;
+        if (ctx && ctx.state === "suspended" && ctx.resume) ctx.resume();
+      } catch (e) {}
+      if (wantFs && !triedFs && coarse && started) {
+        triedFs = true;
+        var root = document.documentElement, req = root.requestFullscreen || root.webkitRequestFullscreen;
+        if (req && !document.fullscreenElement && !document.webkitFullscreenElement) {
+          try { var p = req.call(root, { navigationUI: "hide" }); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+        }
+      }
+    };
+    document.addEventListener("touchend", onTouchEnd, { passive: true });
+  }
+
   function boot(opts) {
     if (booted) return;
     booted = true;
@@ -119,6 +148,7 @@
     var config = opts.unity || {};
     config.showBanner = unityBanner;
     watchResolution(canvas, config);
+    touchSetup(canvas);
 
     el("ls-error-reload").addEventListener("click", function () { location.reload(); });
     // Right-click is a game input; the browser menu must never open over the game (also during loading).
