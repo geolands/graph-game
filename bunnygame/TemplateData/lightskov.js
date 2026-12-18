@@ -28,13 +28,17 @@
   }
 
   /** devicePixelRatio to render at: the screen's, lowered so css width x height x dpr^2 stays within the budget. */
-  function cappedDpr(canvas) {
+  function cappedDpr(canvas, scale) {
     var native = window.devicePixelRatio || 1, budget = maxPixels();
-    if (!(budget > 0)) return native;
     var r = canvas.getBoundingClientRect();
     var css = Math.max(1, (r.width || window.innerWidth) * (r.height || window.innerHeight));
+    var nativePx = css * native * native; // ?maxpx=0: native, but the game's render guard may still scale it down
+    budget = (budget > 0 ? Math.min(budget, nativePx) : nativePx) * (scale === undefined ? budgetScale : scale);
     return Math.max(MIN_DPR, Math.min(native, Math.sqrt(budget / css)));
   }
+  // 2026-12-17 (round 40c2): the game lowers this (0.05..1, a share of the pixels rendered without it) while frames are slow for
+  // rendering, and raises it again when there is room (WormgameFrame.jslib WGFrame_SetRenderScale)
+  var budgetScale = 1;
 
   function watchResolution(canvas, config) {
     var apply = function () {
@@ -53,6 +57,13 @@
       if (mq.addEventListener) mq.addEventListener("change", once, { once: true });
     };
     watchDpr();
+    // returns the share of the unguarded pixels rendered now (the smallest dpr can stop it above k)
+    window.Lightskov.setBudgetScale = function (k) {
+      k = Math.max(0.05, Math.min(1, +k || 1));
+      if (k !== budgetScale) { budgetScale = k; apply(); }
+      var full = cappedDpr(canvas, 1), now = cappedDpr(canvas);
+      return Math.min(1, (now * now) / (full * full));
+    };
     window.Lightskov.renderScale = function () { return { dpr: cappedDpr(canvas), native: window.devicePixelRatio || 1, w: canvas.width, h: canvas.height }; };
   }
 
