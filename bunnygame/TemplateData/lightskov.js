@@ -9,6 +9,7 @@
  * - Never touches location / history: the game reads the URL query string (?server=&join=) itself.
  * - Render resolution cap (2026-12-17): the backbuffer is at most MAX_PIXELS (CSS size x devicePixelRatio, lowered to fit);
  *   a 5K Retina window otherwise renders ~13 MP every frame. Knob: ?maxpx=<pixels> (0 = native, no cap).
+ * - Lightskov.setPixelBudget(n) (2026-12-22): the game may ask for another budget on a touch screen (0 = the default); ?maxpx= wins.
  * - Touch screens (2026-12-18): a lower pixel budget (phones' GPUs), no page scroll / pinch / double-tap zoom, the audio context
  *   resumed on the first touch, and fullscreen on the first tap where the browser allows it (Android; not iPhone Safari). ?fs=0: no
  *   fullscreen.
@@ -27,14 +28,16 @@
   var MIN_DPR = 0.5;            // never below half a CSS pixel per pixel
   var unityModule = null;       // the instance's Module once started (Unity reads Module.devicePixelRatio every frame)
 
-  function maxPixels() {
+  var askedPixels = 0;          // the game's own budget for a touch screen (0: the default)
+
+  function maxPixels(plain) {
     var m = /[?&]maxpx=(\d+)/.exec(location.search);
-    return m ? parseInt(m[1], 10) : coarse ? TOUCH_MAX_PIXELS : MAX_PIXELS;
+    return m ? parseInt(m[1], 10) : coarse && askedPixels > 0 && !plain ? askedPixels : coarse ? TOUCH_MAX_PIXELS : MAX_PIXELS;
   }
 
   /** devicePixelRatio to render at: the screen's, lowered so css width x height x dpr^2 stays within the budget. */
-  function cappedDpr(canvas, scale) {
-    var native = window.devicePixelRatio || 1, budget = maxPixels();
+  function cappedDpr(canvas, scale, plain) {
+    var native = window.devicePixelRatio || 1, budget = maxPixels(plain);
     var r = canvas.getBoundingClientRect();
     var css = Math.max(1, (r.width || window.innerWidth) * (r.height || window.innerHeight));
     var nativePx = css * native * native; // ?maxpx=0: native, but the game's render guard may still scale it down
@@ -68,6 +71,12 @@
       if (k !== budgetScale) { budgetScale = k; apply(); }
       var full = cappedDpr(canvas, 1), now = cappedDpr(canvas);
       return Math.min(1, (now * now) / (full * full));
+    };
+    // returns the size of a CSS pixel now against the default budget's (1: no change, as on a desktop screen)
+    window.Lightskov.setPixelBudget = function (n) {
+      n = Math.max(0, +n || 0);
+      if (n !== askedPixels) { askedPixels = n; apply(); }
+      return cappedDpr(canvas, 1) / cappedDpr(canvas, 1, true);
     };
     window.Lightskov.renderScale = function () { return { dpr: cappedDpr(canvas), native: window.devicePixelRatio || 1, w: canvas.width, h: canvas.height }; };
   }
