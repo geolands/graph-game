@@ -122,7 +122,12 @@
     canvas.addEventListener("pointerdown", focus);
     window.addEventListener("focus", focus);
     // Space / arrow keys can't scroll the page (body is overflow:hidden), and Unity's WebGLInput.captureAllKeyboardInput
-    // already swallows game keys, so no keydown filtering here (it would also break typing into in-game text fields).
+    // passes the game's keys on to the browser too. The ones it would act on (F1 help, F3 find, F6 address bar, F7, F10; / and ' quick find)
+    // are stopped, since a player can put an action on any of them. / and ' at keypress, after Unity's text fields have had it.
+    window.addEventListener("keydown", function (e) {
+      if (document.activeElement === canvas && !e.ctrlKey && !e.metaKey && !e.altKey && /^F([1-4]|[678]|10)$/.test(e.key)) e.preventDefault();
+    });
+    window.addEventListener("keypress", function (e) { if (document.activeElement === canvas && (e.key === "/" || e.key === "'")) e.preventDefault(); });
     focus();
   }
 
