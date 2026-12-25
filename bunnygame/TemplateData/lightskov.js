@@ -13,6 +13,8 @@
  * - Touch screens (2026-12-18): a lower pixel budget (phones' GPUs), no page scroll / pinch / double-tap zoom, the audio context
  *   resumed on the first touch, and fullscreen on the first tap where the browser allows it (Android; not iPhone Safari). ?fs=0: no
  *   fullscreen.
+ * - Lightskov.safeInsets() (2026-12-24): the canvas fills the screen behind a notch; the game asks here how far its buttons and texts keep
+ *   from each side. ?safe=<left>,<top>,<right>,<bottom> (CSS px): a pretend notch on a desktop.
  */
 (function () {
   "use strict";
@@ -79,6 +81,32 @@
       return cappedDpr(canvas, 1) / cappedDpr(canvas, 1, true);
     };
     window.Lightskov.renderScale = function () { return { dpr: cappedDpr(canvas), native: window.devicePixelRatio || 1, w: canvas.width, h: canvas.height }; };
+  }
+
+  // ---- safe area (notch, rounded corners, home bar) ----
+  // The browser changes the CSS env() insets on rotation and on entering or leaving full screen, sometimes after the resize event, so
+  // two boxes sized by them are watched (.ls-inset in lightskov.css). The canvas fills the page, so they are its insets too.
+  function watchInsets(canvas) {
+    var px = [0, 0, 0, 0], share = [0, 0, 0, 0], out = { share: share, px: px, full: false };
+    var m = /[?&]safe=([\d.]+),([\d.]+),([\d.]+),([\d.]+)/.exec(location.search);
+    var box = function (id) { var d = document.createElement("div"); d.className = "ls-inset"; d.id = id; document.body.appendChild(d); return d; };
+    var lt = box("ls-inset-lt"), rb = box("ls-inset-rb");
+    var mode = function (q) { return !!(window.matchMedia && window.matchMedia("(display-mode: " + q + ")").matches); };
+    var read = function () {
+      px[0] = m ? +m[1] : lt.offsetWidth; px[1] = m ? +m[2] : lt.offsetHeight; px[2] = m ? +m[3] : rb.offsetWidth; px[3] = m ? +m[4] : rb.offsetHeight;
+      out.full = !!(m || document.fullscreenElement || document.webkitFullscreenElement || navigator.standalone || mode("standalone") || mode("fullscreen"));
+    };
+    var soon = function () { read(); setTimeout(read, 500); };
+    read();
+    if (window.ResizeObserver) { var ro = new ResizeObserver(read); ro.observe(lt); ro.observe(rb); }
+    ["resize", "orientationchange", "pageshow"].forEach(function (e) { window.addEventListener(e, soon); });
+    ["fullscreenchange", "webkitfullscreenchange"].forEach(function (e) { document.addEventListener(e, soon); });
+    // { share: left, top, right, bottom as shares of the canvas, px: the same in CSS px, full: the page has the whole screen }; the same object every time
+    window.Lightskov.safeInsets = function () {
+      var w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
+      share[0] = px[0] / w; share[1] = px[1] / h; share[2] = px[2] / w; share[3] = px[3] / h;
+      return out;
+    };
   }
 
   function setProgress(p) {
@@ -162,6 +190,7 @@
     var config = opts.unity || {};
     config.showBanner = unityBanner;
     watchResolution(canvas, config);
+    watchInsets(canvas);
     touchSetup(canvas);
 
     el("ls-error-reload").addEventListener("click", function () { location.reload(); });

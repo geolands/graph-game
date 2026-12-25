@@ -22,16 +22,21 @@ html, body {
 
 #ls-root { position: fixed; inset: 0; }
 
+/* From the iPhone's home screen the page's 100% can stop short of the screen's bottom by the status bar; 100vh is the whole screen there. */
+@media (display-mode: standalone) { #ls-root { bottom: auto; height: 100vh; } }
+
 #ls-canvas {
-  /* 2026-12-18: inside the safe area (notches, rounded corners, the home bar); 0 on desktops */
-  /* (a canvas is a replaced element: left + right don't stretch it, so the size is explicit) */
-  position: absolute;
-  top: env(safe-area-inset-top, 0px); left: env(safe-area-inset-left, 0px);
-  width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
-  height: calc(100% - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  /* The whole screen, also behind a notch, the rounded corners and the home bar: the game keeps its buttons and texts clear of them
+     (Lightskov.safeInsets in lightskov.js). */
+  position: absolute; inset: 0; width: 100%; height: 100%;
   display: block; background: var(--ls-bg);
   outline: none; touch-action: none;
 }
+
+/* Measures the safe area: one box as big as the left and top insets, one as the right and bottom ones. */
+.ls-inset { position: fixed; left: 0; top: 0; visibility: hidden; pointer-events: none; }
+#ls-inset-lt { width: env(safe-area-inset-left, 0px); height: env(safe-area-inset-top, 0px); }
+#ls-inset-rb { width: env(safe-area-inset-right, 0px); height: env(safe-area-inset-bottom, 0px); }
 
 /* Loader + error overlays: centred card, crisp pixel borders (box-shadow steps instead of rounded corners). */
 #ls-loader, #ls-error {
@@ -69,7 +74,7 @@ html, body {
 #ls-status { margin-top: 14px; font-size: 12px; color: var(--ls-dim); min-height: 1em; }
 
 .ls-studio {
-  position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); left: 0; right: 0;
+  position: absolute; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); left: 0; right: 0;
   text-align: center; font-size: 11px; color: var(--ls-dim); letter-spacing: 1px;
 }
 .ls-studio span { color: var(--ls-accent); }
@@ -93,7 +98,7 @@ html, body {
 
 /* Non-fatal Unity warnings */
 #ls-toasts {
-  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
   display: flex; flex-direction: column; gap: 8px; pointer-events: none; z-index: 10;
 }
 .ls-toast {
