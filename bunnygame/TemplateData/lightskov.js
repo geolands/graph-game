@@ -6,7 +6,7 @@
  * - Loading screen with a progress bar fed by createUnityInstance's progress callback.
  * - Friendly error panel for "no WebGL 2" and load failures (technical detail shown underneath).
  * - No page scroll, no browser context menu over the game, keyboard focus kept on the canvas.
- * - Never touches location / history: the game reads the URL query string (?server=&join=) itself.
+ * - Never touches location, and history only for the way back (keepPage): the game reads the URL query string (?server=&join=) itself.
  * - Render resolution cap (2026-12-17): the backbuffer is at most MAX_PIXELS (CSS size x devicePixelRatio, lowered to fit);
  *   a 5K Retina window otherwise renders ~13 MP every frame. Knob: ?maxpx=<pixels> (0 = native, no cap).
  * - Lightskov.setPixelBudget(n) (2026-12-22): the game may ask for another budget on a touch screen (0 = the default); ?maxpx= wins.
@@ -159,6 +159,25 @@
     focus();
   }
 
+  // Batch 55 (Geoff: "I hit the back button on my mouse and it closed the game"): the mouse's back and forward buttons do nothing here, the
+  // game still hears them. Any other way back (a swipe, the browser's or a phone's button) asks first: once more within 4 s leaves.
+  function keepPage() {
+    ["pointerdown", "pointerup", "mousedown", "mouseup", "auxclick"].forEach(function (t) {
+      window.addEventListener(t, function (e) { if (e.button === 3 || e.button === 4) e.preventDefault(); }, { capture: true, passive: false });
+    });
+    var held = !!(history.state && history.state.ls); // (the entry outlives a reload)
+    var hold = function () { if (held || !started) return; try { history.pushState({ ls: 1 }, "", location.href); held = true; } catch (e) {} };
+    ["pointerup", "keydown"].forEach(function (t) { window.addEventListener(t, hold, true); }); // (a browser skips an entry made without a touch or a key)
+    window.addEventListener("popstate", function () {
+      if (!held) return;
+      held = false; // the next one leaves
+      var until = Date.now() + 4000; toast("Go back once more to leave the game");
+      var again = function (e) { if (Date.now() < until) return; window.removeEventListener("pointerup", again, true); window.removeEventListener("keydown", again, true); hold(); };
+      window.removeEventListener("pointerup", hold, true); window.removeEventListener("keydown", hold, true);
+      window.addEventListener("pointerup", again, true); window.addEventListener("keydown", again, true);
+    });
+  }
+
   // Touch screens: the page never scrolls, pinches or double-tap zooms (the canvas has touch-action: none; this covers the rest of
   // the page and iOS Safari), the first touch resumes Unity's audio context, and the first tap goes fullscreen where allowed.
   function touchSetup(canvas) {
@@ -192,6 +211,7 @@
     watchResolution(canvas, config);
     watchInsets(canvas);
     touchSetup(canvas);
+    keepPage();
 
     el("ls-error-reload").addEventListener("click", function () { location.reload(); });
     // Right-click is a game input; the browser menu must never open over the game (also during loading).
