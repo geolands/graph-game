@@ -15,6 +15,7 @@
  *   fullscreen.
  * - Lightskov.safeInsets() (2026-12-24): the canvas fills the screen behind a notch; the game asks here how far its buttons and texts keep
  *   from each side. ?safe=<left>,<top>,<right>,<bottom> (CSS px): a pretend notch on a desktop.
+ * - The newest version on every load (2026-12-28): newest() below. ?stale=1: keep this page, however old.
  */
 (function () {
   "use strict";
@@ -202,6 +203,25 @@
     document.addEventListener("touchend", onTouchEnd, { passive: true });
   }
 
+  // 2026-12-28 (Geoff: "when someone refreshes in the browser, we should force them to load if there's a new version, the new version"):
+  // while the game loads, the page asks the site for itself past every cache. Other build files in there than ours: this page is an old
+  // copy, so the browser's copy is replaced and the page loads again, once per new version. Offline, or no answer before the game runs: play on.
+  function newest(opts) {
+    if (!window.fetch || !window.URL || /[?&]stale=1/.test(location.search)) return;
+    var ours = [opts.loaderUrl, opts.unity && opts.unity.dataUrl, opts.unity && opts.unity.frameworkUrl, opts.unity && opts.unity.codeUrl].filter(Boolean);
+    fetch(location.pathname, { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (page) {
+      if (started || page.indexOf("Lightskov.boot(") < 0 || ours.every(function (u) { return page.indexOf(u.split("/").pop()) >= 0; })) return;
+      var theirs = (page.match(/(loader|data|framework|code)Url:[^,]*/g) || []).join();
+      try { if (sessionStorage.getItem("ls-newest") === theirs) return; } catch (e) { return; } // no memory of having tried: never go round in circles
+      el("ls-status").textContent = "Getting the new version…";
+      return fetch(location.href, { cache: "reload" }).then(function () {
+        if (started) return;
+        try { sessionStorage.setItem("ls-newest", theirs); } catch (e) { return; }
+        location.reload();
+      });
+    }).catch(function () {});
+  }
+
   function boot(opts) {
     if (booted) return;
     booted = true;
@@ -231,6 +251,7 @@
     }
 
     setProgress(0);
+    newest(opts);
     var script = document.createElement("script");
     script.src = opts.loaderUrl;
     script.onerror = function () {
